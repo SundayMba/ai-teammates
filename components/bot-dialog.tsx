@@ -67,15 +67,37 @@ const presets = [
   },
 ]
 
-export function BotDialog() {
-  const [open, setOpen] = useState(false)
+type BotDialogProps = {
+  /** Control the dialog from outside, e.g. from a menu item. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Hide the built-in "Create a new bot" button when opened from elsewhere. */
+  showTrigger?: boolean
+}
+
+export function BotDialog({
+  open: openProp,
+  onOpenChange,
+  showTrigger = true,
+}: BotDialogProps) {
+  const [openState, setOpenState] = useState(false)
+  const open = openProp ?? openState
+
+  function setOpen(next: boolean) {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="secondary" />}>
-        <PlusIcon data-icon="inline-start" />
-        Create a new bot
-      </DialogTrigger>
+      {showTrigger && (
+        <DialogTrigger
+          render={<Button variant="secondary" className="cursor-pointer" />}
+        >
+          <PlusIcon data-icon="inline-start" />
+          Create a new bot
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New bot</DialogTitle>
