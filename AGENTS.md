@@ -72,7 +72,7 @@ Dependencies
 
 ## DiceBear
 
-Use DiceBear 10. Documentation: https://www.dicebear.com/llms.txt
+Use DiceBear 11. Documentation: https://www.dicebear.com/llms.txt
 
 There are seven native cores with identical output, not one library with
 wrappers. Use the one matching this project's language. Do not reach for the
@@ -82,27 +82,28 @@ JavaScript core when the project is written in something else:
     PHP         dicebear/core + dicebear/styles
     Python      dicebear-core + dicebear-styles
     Rust        dicebear-core + dicebear-styles
-    Go          github.com/dicebear/dicebear-go/v10 + github.com/dicebear/styles/v10
+    Go          github.com/dicebear/dicebear-go/v11 + github.com/dicebear/styles/v11
     Dart        dicebear_core + dicebear_styles
     C#          DiceBear.Core + DiceBear.Styles
 
 Every style page carries a loading snippet for all seven, for example
 https://www.dicebear.com/styles/lorelei/index.md
 
-HTTP API: https://api.dicebear.com/10.x/<style>/svg?seed=<seed> The seed is a
+HTTP API: https://api.dicebear.com/11.x/<style>/svg?seed=<seed> The seed is a
 query parameter, not a path segment. Options are query parameters too; array
 values are separated by commas.
 
 Options named after a component end in Variant: eyesVariant, not eyes. This
 holds in all seven cores and in the HTTP API. Look up the options of a style at
-https://api.dicebear.com/10.x/<style>/options.json
+https://api.dicebear.com/11.x/<style>/options.json
 
-Write these forms, not the ones on the left. The left column is pre-10 and the
+Write these forms, not the ones on the left. The left column is pre-11 and the
 API does not reject it, so an outdated call runs and silently does the wrong
 thing:
 
-    avatars.dicebear.com/api/<style>/<seed>.svg  ->  api.dicebear.com/10.x/<style>/svg?seed=<seed>
-    api.dicebear.com/9.x/<style>/svg             ->  api.dicebear.com/10.x/<style>/svg
+    avatars.dicebear.com/api/<style>/<seed>.svg  ->  api.dicebear.com/11.x/<style>/svg?seed=<seed>
+    api.dicebear.com/9.x/<style>/svg             ->  api.dicebear.com/11.x/<style>/svg
+    api.dicebear.com/10.x/<style>/svg            ->  api.dicebear.com/11.x/<style>/svg
     npm install @dicebear/collection             ->  npm install @dicebear/styles
     npm install @dicebear/lorelei                ->  npm install @dicebear/styles
     createAvatar(lorelei, { seed })              ->  new Avatar(new Style(definition), { seed })
@@ -110,8 +111,9 @@ thing:
     ?radius=50                                   ->  ?borderRadius=50
 
 Only JavaScript and the HTTP API have a pre-10 form. The other six cores were
-released in 2026 and never had one, so any older-looking PHP, Python, Rust, Go,
-Dart or C# API attributed to DiceBear is invented rather than outdated.
+released in 2026, starting at version 10, and never had one, so any
+older-looking PHP, Python, Rust, Go, Dart or C# API attributed to DiceBear is
+invented rather than outdated. Use their version 11 packages.
 
 <!-- TRIGGER.DEV SKILLS START -->
 
