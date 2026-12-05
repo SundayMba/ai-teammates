@@ -1,54 +1,31 @@
-import {
-  boolean,
-  index,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from "drizzle-orm/pg-core"
+import { index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
+import { nanoid } from "nanoid"
 
-// Starter table: an AI teammate owned by a signed-in Clerk user.
-export const teammates = pgTable(
-  "teammates",
+export const bots = pgTable(
+  "bots",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    // Clerk user ID (from auth().userId)
-    ownerId: text("owner_id").notNull(),
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => nanoid()),
+    // Clerk user ID of the owner
+    userId: text("user_id").notNull(),
     name: text("name").notNull(),
-    role: text("role"),
+    // Seed for the bot's generated face
+    avatar: text("avatar")
+      .notNull()
+      .$defaultFn(() => nanoid()),
+    // What the bot is for, in a phrase
+    job: text("job").notNull(),
+    // How it should go about the job
+    instructions: text("instructions"),
+    // Sandbox ID from the sandbox provider, created lazily later
+    sandboxId: text("sandbox_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
   },
-  (table) => [index("teammates_owner_id_idx").on(table.ownerId)]
+  (table) => [index("bots_user_id_idx").on(table.userId)]
 )
 
-export type Teammate = typeof teammates.$inferSelect
-export type NewTeammate = typeof teammates.$inferInsert
-
-// Simple todo list: each todo belongs to a signed-in Clerk user.
-export const todos = pgTable(
-  "todos",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    // Clerk user ID (from auth().userId)
-    ownerId: text("owner_id").notNull(),
-    title: text("title").notNull(),
-    completed: boolean("completed").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
-  },
-  (table) => [index("todos_owner_id_idx").on(table.ownerId)]
-)
-
-export type Todo = typeof todos.$inferSelect
-export type NewTodo = typeof todos.$inferInsert
+export type Bot = typeof bots.$inferSelect
+export type NewBot = typeof bots.$inferInsert
