@@ -19,7 +19,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Item,
@@ -32,7 +37,12 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import { botInsertSchema, type Bot, type BotInsert } from "@/db/schema"
+import {
+  botInsertSchema,
+  type Bot,
+  type BotInsert,
+  type Chat,
+} from "@/db/schema"
 
 const presets = [
   {
@@ -79,7 +89,11 @@ export function BotDialog() {
   )
 }
 
-function BotForm({ onCreated }: { onCreated: (bot: Bot) => void }) {
+function BotForm({
+  onCreated,
+}: {
+  onCreated: (created: { bot: Bot; chat: Chat }) => void
+}) {
   const [initialAvatar] = useState(() => nanoid())
 
   const form = useForm<BotInsert>({
@@ -104,13 +118,13 @@ function BotForm({ onCreated }: { onCreated: (bot: Bot) => void }) {
 
   async function onSubmit(values: BotInsert) {
     try {
-      const bot = await createBot(values)
+      const { bot, chat } = await createBot(values)
       toast.add({
         type: "success",
         title: "Bot created",
         description: `${bot.name} is ready to work.`,
       })
-      onCreated(bot)
+      onCreated({ bot, chat })
     } catch {
       toast.add({
         type: "error",
@@ -144,7 +158,9 @@ function BotForm({ onCreated }: { onCreated: (bot: Bot) => void }) {
           </ItemMedia>
           <ItemContent>
             <ItemTitle>Face</ItemTitle>
-            <ItemDescription>Shuffle until you find one you like.</ItemDescription>
+            <ItemDescription>
+              Shuffle until you find one you like.
+            </ItemDescription>
           </ItemContent>
           <ItemActions>
             <Button
