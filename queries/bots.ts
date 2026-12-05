@@ -2,6 +2,7 @@ import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
 import { asc, desc, eq } from "drizzle-orm"
+import { cache } from "react"
 
 import { db } from "@/db"
 import { chatMembers, chats } from "@/db/schema"
@@ -9,8 +10,9 @@ import { chatMembers, chats } from "@/db/schema"
 /**
  * The signed-in user's chats, most recent first, each with its first bot
  * (group chats fall back to the first bot that joined).
+ * Cached per request, so the sidebar list and the search share one query.
  */
-export async function getChats() {
+export const getChats = cache(async () => {
   const { isAuthenticated, userId } = await auth()
   if (!isAuthenticated) return []
 
@@ -40,6 +42,6 @@ export async function getChats() {
     ...chat,
     bot: members[0]?.bot ?? null,
   }))
-}
+})
 
 export type ChatListItem = Awaited<ReturnType<typeof getChats>>[number]

@@ -1,8 +1,10 @@
 import { UserButton } from "@clerk/nextjs"
 import { formatDistanceToNowStrict } from "date-fns"
+import Link from "next/link"
 import { Suspense } from "react"
 
 import { ChatAvatar } from "@/components/chat-avatar"
+import { ChatSearch, type ChatSearchItem } from "@/components/chat-search"
 import { NewChatMenu } from "@/components/new-chat-menu"
 import {
   Sidebar,
@@ -15,14 +17,17 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
+  SidebarRail,
 } from "@/components/ui/sidebar"
 import { getChats } from "@/queries/bots"
 
 export function AppSidebar() {
   return (
-    <Sidebar>
-      <SidebarHeader className="flex-row justify-end">
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
         <NewChatMenu />
+        {/* Not awaited: the button renders now, the list streams in. */}
+        <ChatSearch chatsPromise={getSearchItems()} />
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
@@ -44,13 +49,16 @@ export function AppSidebar() {
               showName
               appearance={{
                 elements: {
-                  rootBox: "flex! w-full!",
+                  rootBox:
+                    "flex! w-full! group-data-[collapsible=icon]:size-8!",
+                  // Collapsed: a 32px square with just the avatar, like the
+                  // other icon buttons.
                   userButtonTrigger:
-                    "flex! h-12! w-full! items-center rounded-md p-2 text-left text-sm text-sidebar-foreground shadow-none ring-sidebar-ring outline-hidden transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:shadow-none focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground",
+                    "flex! h-12! w-full! items-center rounded-md p-2 text-left text-sm text-sidebar-foreground shadow-none ring-sidebar-ring outline-hidden transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:shadow-none focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!",
                   userButtonBox:
-                    "flex! w-full! min-w-0 flex-row-reverse! items-center justify-end! gap-2",
+                    "flex! w-full! min-w-0 flex-row-reverse! items-center justify-end! gap-2 group-data-[collapsible=icon]:justify-center!",
                   userButtonOuterIdentifier:
-                    "truncate p-0 text-sm font-medium text-inherit",
+                    "truncate p-0 text-sm font-medium text-inherit group-data-[collapsible=icon]:hidden",
                   userButtonAvatarBox: "size-6 shrink-0 rounded-lg",
                 },
               }}
@@ -58,8 +66,20 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
+      <SidebarRail />
     </Sidebar>
   )
+}
+
+async function getSearchItems(): Promise<ChatSearchItem[]> {
+  const chats = await getChats()
+
+  return chats.map((chat) => ({
+    id: chat.id,
+    name: chat.name ?? chat.bot?.name ?? "Untitled chat",
+    preview: chat.lastMessagePreview,
+    avatar: chat.bot?.avatar ?? null,
+  }))
 }
 
 async function ChatList() {
@@ -67,9 +87,19 @@ async function ChatList() {
 
   return chats.map((chat) => (
     <SidebarMenuItem key={chat.id}>
-      <SidebarMenuButton size="lg" className="h-auto">
-        {chat.bot && <ChatAvatar seed={chat.bot.avatar} />}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <SidebarMenuButton
+        size="lg"
+        tooltip={chat.name ?? chat.bot?.name ?? "Untitled chat"}
+        className="h-auto group-data-[collapsible=icon]:justify-center"
+        render={<Link href={`/chats/${chat.id}`} />}
+      >
+        {chat.bot && (
+          <ChatAvatar
+            seed={chat.bot.avatar}
+            className="group-data-[collapsible=icon]:size-6"
+          />
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
           <div className="flex items-baseline justify-between gap-2">
             <span className="truncate font-medium">
               {chat.name ?? chat.bot?.name ?? "Untitled chat"}
