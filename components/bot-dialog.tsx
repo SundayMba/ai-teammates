@@ -1,13 +1,25 @@
 "use client"
 
 import { zodResolver } from "@hookform/resolvers/zod"
-import { PlusIcon, ShuffleIcon } from "lucide-react"
+import { PlusIcon, ShuffleIcon, Trash2Icon } from "lucide-react"
 import { nanoid } from "nanoid"
+import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { Controller, useForm, useWatch } from "react-hook-form"
 
-import { createBot } from "@/actions/bot"
+import { createBot, deleteBot, updateBot } from "@/actions/bot"
 import { ChatAvatar } from "@/components/chat-avatar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -37,12 +49,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import {
-  botInsertSchema,
-  type Bot,
-  type BotInsert,
-  type Chat,
-} from "@/db/schema"
+import { botInsertSchema, type Bot, type BotInsert } from "@/db/schema"
 
 const presets = [
   {
@@ -67,21 +74,34 @@ const presets = [
   },
 ]
 
+/** The fields the dialog edits when updating an existing bot. */
+export type EditableBot = Pick<
+  Bot,
+  "id" | "name" | "avatar" | "job" | "instructions"
+>
+
 type BotDialogProps = {
+  /** Pass a bot to edit it; leave out to create a new one. */
+  bot?: EditableBot
   /** Control the dialog from outside, e.g. from a menu item. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
-  /** Hide the built-in "Create a new bot" button when opened from elsewhere. */
+  /** Hide the trigger button when opened from elsewhere. */
   showTrigger?: boolean
+  /** Replace the default "Create a new bot" button. */
+  trigger?: React.ReactElement
 }
 
 export function BotDialog({
+  bot,
   open: openProp,
   onOpenChange,
   showTrigger = true,
+  trigger,
 }: BotDialogProps) {
   const [openState, setOpenState] = useState(false)
   const open = openProp ?? openState
+  const router = useRouter()
 
   function setOpen(next: boolean) {
     setOpenState(next)
@@ -90,41 +110,59 @@ export function BotDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {showTrigger && (
-        <DialogTrigger
-          render={<Button variant="secondary" className="cursor-pointer" />}
-        >
-          <PlusIcon data-icon="inline-start" />
-          Create a new bot
-        </DialogTrigger>
-      )}
+      {showTrigger &&
+        (trigger ? (
+          <DialogTrigger render={trigger} />
+        ) : (
+          <DialogTrigger
+            render={<Button variant="secondary" className="cursor-pointer" />}
+          >
+            <PlusIcon data-icon="inline-start" />
+            Create a new bot
+          </DialogTrigger>
+        ))}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New bot</DialogTitle>
+          <DialogTitle>{bot ? "Edit bot" : "New bot"}</DialogTitle>
           <DialogDescription>
-            Give it a face, a name, and a job to do.
+            {bot
+              ? "Change its face, name, or job."
+              : "Give it a face, a name, and a job to do."}
           </DialogDescription>
         </DialogHeader>
-        <BotForm onCreated={() => setOpen(false)} />
+        <BotForm
+          bot={bot}
+          onSaved={() => setOpen(false)}
+          onDeleted={() => {
+            setOpen(false)
+            // The bot's chat is gone, so leave its page.
+            router.push("/")
+          }}
+        />
       </DialogContent>
     </Dialog>
   )
 }
 
 function BotForm({
-  onCreated,
+  bot,
+  onSaved,
+  onDeleted,
 }: {
-  onCreated: (created: { bot: Bot; chat: Chat }) => void
+  bot?: EditableBot
+  onSaved: () => void
+  onDeleted: () => void
 }) {
-  const [initialAvatar] = useState(() => nanoid())
+  // Editing keeps the bot's face; creating starts with a random one.
+  const [initialAvatar] = useState(() => bot?.avatar ?? nanoid())
 
   const form = useForm<BotInsert>({
     resolver: zodResolver(botInsertSchema),
     defaultValues: {
-      name: "",
+      name: bot?.name ?? "",
       avatar: initialAvatar,
-      job: "",
-      instructions: "",
+      job: bot?.job ?? "",
+      instructions: bot?.instructions ?? "",
     },
   })
   const avatar = useWatch({ control: form.control, name: "avatar" })
@@ -140,17 +178,26 @@ function BotForm({
 
   async function onSubmit(values: BotInsert) {
     try {
-      const { bot, chat } = await createBot(values)
-      toast.add({
-        type: "success",
-        title: "Bot created",
-        description: `${bot.name} is ready to work.`,
-      })
-      onCreated({ bot, chat })
+      if (bot) {
+        const updated = await updateBot(bot.id, values)
+        toast.add({
+          type: "success",
+          title: "Bot updated",
+          description: `${updated.name} is saved.`,
+        })
+      } else {
+        const created = await createBot(values)
+        toast.add({
+          type: "success",
+          title: "Bot created",
+          description: `${created.bot.name} is ready to work.`,
+        })
+      }
+      onSaved()
     } catch {
       toast.add({
         type: "error",
-        title: "Couldn't create the bot",
+        title: bot ? "Couldn't save the bot" : "Couldn't create the bot",
         description: "Something went wrong. Please try again.",
       })
     }
@@ -257,6 +304,7 @@ function BotForm({
         />
 
         <DialogFooter>
+          {bot && <DeleteBotButton bot={bot} onDeleted={onDeleted} />}
           <DialogClose render={<Button type="button" variant="outline" />}>
             Cancel
           </DialogClose>
@@ -264,10 +312,75 @@ function BotForm({
             {form.formState.isSubmitting && (
               <Spinner data-icon="inline-start" />
             )}
-            Create bot
+            {bot ? "Save changes" : "Create bot"}
           </Button>
         </DialogFooter>
       </FieldGroup>
     </form>
+  )
+}
+
+function DeleteBotButton({
+  bot,
+  onDeleted,
+}: {
+  bot: EditableBot
+  onDeleted: () => void
+}) {
+  const [deleting, setDeleting] = useState(false)
+
+  async function handleDelete() {
+    setDeleting(true)
+    try {
+      await deleteBot(bot.id)
+      toast.add({
+        type: "success",
+        title: "Bot deleted",
+        description: `${bot.name} and its chat are gone.`,
+      })
+      onDeleted()
+    } catch {
+      setDeleting(false)
+      toast.add({
+        type: "error",
+        title: "Couldn't delete the bot",
+        description: "Something went wrong. Please try again.",
+      })
+    }
+  }
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        render={
+          <Button type="button" variant="destructive" className="sm:mr-auto" />
+        }
+      >
+        <Trash2Icon data-icon="inline-start" />
+        Delete
+      </AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This deletes the bot and its chat. You can&apos;t undo this.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel type="button" disabled={deleting}>
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            type="button"
+            variant="destructive"
+            disabled={deleting}
+            onClick={handleDelete}
+          >
+            {deleting && <Spinner data-icon="inline-start" />}
+            Delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

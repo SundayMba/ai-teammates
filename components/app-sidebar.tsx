@@ -1,9 +1,9 @@
 import { UserButton } from "@clerk/nextjs"
 import { formatDistanceToNowStrict } from "date-fns"
-import Link from "next/link"
 import { Suspense } from "react"
 
 import { ChatAvatar } from "@/components/chat-avatar"
+import { ChatMenuButton } from "@/components/chat-menu-button"
 import { ChatSearch, type ChatSearchItem } from "@/components/chat-search"
 import { NewChatMenu } from "@/components/new-chat-menu"
 import {
@@ -14,7 +14,6 @@ import {
   SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
   SidebarRail,
@@ -87,11 +86,9 @@ async function ChatList() {
 
   return chats.map((chat) => (
     <SidebarMenuItem key={chat.id}>
-      <SidebarMenuButton
-        size="lg"
+      <ChatMenuButton
+        chatId={chat.id}
         tooltip={chat.name ?? chat.bot?.name ?? "Untitled chat"}
-        className="h-auto group-data-[collapsible=icon]:justify-center"
-        render={<Link href={`/chats/${chat.id}`} />}
       >
         {chat.bot && (
           <ChatAvatar
@@ -114,7 +111,7 @@ async function ChatList() {
             </span>
           )}
         </div>
-      </SidebarMenuButton>
+      </ChatMenuButton>
     </SidebarMenuItem>
   ))
 }
