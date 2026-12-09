@@ -1,5 +1,5 @@
-import "server-only"
-
+// Used by the Trigger.dev chat agent (trigger/chat.ts), which runs outside
+// Next.js, so this module is not marked "server-only".
 import { cerebras } from "@ai-sdk/cerebras"
 import { google } from "@ai-sdk/google"
 import { groq } from "@ai-sdk/groq"
@@ -42,4 +42,20 @@ export function getChatModel(): LanguageModelV4 | null {
     chatModel = models.length > 0 ? fallbackModel(models) : null
   }
   return chatModel
+}
+
+/**
+ * Web search for whichever model answers: Gemini uses Google Search, Groq's
+ * gpt-oss models use browser search. Both run on the providers' side with the
+ * existing API keys; other models answer without search.
+ */
+export function getSearchTools() {
+  return {
+    ...(process.env.GOOGLE_GENERATIVE_AI_API_KEY
+      ? { google_search: google.tools.googleSearch({}) }
+      : {}),
+    ...(process.env.GROQ_API_KEY
+      ? { browser_search: groq.tools.browserSearch({}) }
+      : {}),
+  }
 }
