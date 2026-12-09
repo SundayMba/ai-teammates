@@ -8,10 +8,12 @@ import type { LanguageModelV4 } from "@ai-sdk/provider"
 import { xai } from "@ai-sdk/xai"
 
 import { fallbackModel } from "@/lib/ai/fallback-model"
+import { filesAsText } from "@/lib/ai/files-as-text"
 
 /**
  * Free-tier models, tried in this order. A provider is only used when its API
  * key is set, so add keys to .env.local (and Railway) to enable more.
+ * Gemini reads attached files itself; the text-only models get their text.
  */
 function availableModels(): LanguageModelV4[] {
   const env = process.env
@@ -22,14 +24,19 @@ function availableModels(): LanguageModelV4[] {
       : []),
     // Groq free tier: https://console.groq.com/keys
     ...(env.GROQ_API_KEY
-      ? [groq("openai/gpt-oss-120b"), groq("llama-3.3-70b-versatile")]
+      ? [
+          filesAsText(groq("openai/gpt-oss-120b")),
+          filesAsText(groq("llama-3.3-70b-versatile")),
+        ]
       : []),
     // Cerebras free tier: https://cloud.cerebras.ai
-    ...(env.CEREBRAS_API_KEY ? [cerebras("gpt-oss-120b")] : []),
+    ...(env.CEREBRAS_API_KEY ? [filesAsText(cerebras("gpt-oss-120b"))] : []),
     // Mistral free "Experiment" plan: https://console.mistral.ai/api-keys
-    ...(env.MISTRAL_API_KEY ? [mistral("mistral-small-latest")] : []),
+    ...(env.MISTRAL_API_KEY
+      ? [filesAsText(mistral("mistral-small-latest"))]
+      : []),
     // xAI (needs account credits): https://console.x.ai
-    ...(env.XAI_API_KEY ? [xai("grok-latest")] : []),
+    ...(env.XAI_API_KEY ? [filesAsText(xai("grok-latest"))] : []),
   ]
 }
 

@@ -54,7 +54,19 @@ export function fallbackModel(models: LanguageModelV4[]): LanguageModelV4 {
     return { ...options, tools: tools.length > 0 ? tools : undefined }
   }
 
+  // Each model's latest failure, for a useful message when all of them fail.
+  const failures = new Map<string, string>()
+
+  function allFailed(): Error {
+    const reasons = [...failures]
+      .map(([name, reason]) => `${name}: ${reason}`)
+      .join("; ")
+    return new Error(`Every AI model is unavailable right now. ${reasons}`)
+  }
+
   function skip(index: number, model: LanguageModelV4, error: unknown) {
+    const reason = error instanceof Error ? error.message : String(error)
+    failures.set(model.modelId, reason.slice(0, 160))
     current = (index + 1) % models.length
     console.warn(
       `[ai] ${model.provider}:${model.modelId} failed, using the next model.`,
@@ -79,7 +91,7 @@ export function fallbackModel(models: LanguageModelV4[]): LanguageModelV4 {
         skip(index, model, error)
       }
     }
-    throw lastError
+    throw models.length > 1 ? allFailed() : lastError
   }
 
   async function doStream(
@@ -163,7 +175,7 @@ export function fallbackModel(models: LanguageModelV4[]): LanguageModelV4 {
         skip(index, model, reason)
       }
     }
-    throw lastError
+    throw models.length > 1 ? allFailed() : lastError
   }
 
   return {

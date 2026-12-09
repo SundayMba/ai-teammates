@@ -35,6 +35,9 @@ export const chatAgent = chat.agent({
       tools,
       messages,
       abortSignal: signal,
+      // The fallback model already tries every provider; retrying the whole
+      // chain again only multiplies the wait.
+      maxRetries: 0,
     })
   },
 })
