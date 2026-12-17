@@ -28,7 +28,7 @@ export const bots = pgTable(
     job: text("job").notNull(),
     // How it should go about the job
     instructions: text("instructions"),
-    // Sandbox ID from the sandbox provider, created lazily later
+    // Daytona sandbox created with the bot and deleted with it
     sandboxId: text("sandbox_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

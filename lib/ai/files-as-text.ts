@@ -67,11 +67,43 @@ async function fileAsText(part: LanguageModelV4FilePart): Promise<string> {
   }
 }
 
+type ToolMessage = Extract<LanguageModelV4Prompt[number], { role: "tool" }>
+
+/**
+ * Tool results that carry an image (screenshots) would reach a text-only API
+ * as a huge base64 string, so the image becomes a short note.
+ */
+function toolImagesToText(message: ToolMessage): ToolMessage {
+  return {
+    ...message,
+    content: message.content.map((part) => {
+      if (part.type !== "tool-result" || part.output.type !== "content") {
+        return part
+      }
+      return {
+        ...part,
+        output: {
+          ...part.output,
+          value: part.output.value.map((item) =>
+            item.type === "text"
+              ? item
+              : {
+                  type: "text" as const,
+                  text: "[The image is left out because this model can't see images.]",
+                }
+          ),
+        },
+      }
+    }),
+  }
+}
+
 async function filesToText(
   prompt: LanguageModelV4Prompt
 ): Promise<LanguageModelV4Prompt> {
   return Promise.all(
     prompt.map(async (message) => {
+      if (message.role === "tool") return toolImagesToText(message)
       if (message.role !== "user") return message
       const content = await Promise.all(
         message.content.map(async (part) =>
@@ -87,7 +119,8 @@ async function filesToText(
 
 /**
  * For text-only models (Groq, Cerebras, Mistral, xAI here): send attached
- * documents as their text instead of as files, which those APIs reject.
+ * documents as their text instead of as files, which those APIs reject, and
+ * leave images out of tool results.
  */
 export function filesAsText(model: LanguageModelV4): LanguageModelV4 {
   return wrapLanguageModel({

@@ -5,8 +5,7 @@ import {
   useLoadTranscript,
   useTriggerChatTransport,
 } from "@trigger.dev/sdk/chat/react"
-import type { UIMessage } from "ai"
-import { MessageSquareIcon, RotateCcwIcon } from "lucide-react"
+import { MessageSquareIcon, MonitorIcon, RotateCcwIcon } from "lucide-react"
 import { useState } from "react"
 
 import {
@@ -21,6 +20,7 @@ import {
   AttachmentRemove,
   Attachments,
 } from "@/components/ai-elements/attachments"
+import { CodeBlock } from "@/components/ai-elements/code-block"
 import {
   Conversation,
   ConversationContent,
@@ -32,6 +32,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message"
+import { Shimmer } from "@/components/ai-elements/shimmer"
 import {
   Source,
   Sources,
@@ -53,9 +54,19 @@ import {
   usePromptInputAttachments,
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input"
+import {
+  Tool,
+  ToolContent,
+  ToolHeader,
+  ToolInput,
+  ToolOutput,
+} from "@/components/ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import type { ChatUIMessage } from "@/lib/ai/computer-tools"
 import type { chatAgent } from "@/trigger/chat"
+
+type MessagePart = ChatUIMessage["parts"][number]
 
 /**
  * A streaming AI chat backed by the Trigger.dev chat agent. The conversation
@@ -87,7 +98,8 @@ export function Chat({ chatId, botName }: { chatId: string; botName: string }) {
       chatId={chatId}
       botName={botName}
       transport={transport}
-      initialMessages={messages ?? []}
+      // Saved by this chat's agent, so its parts match ChatUIMessage.
+      initialMessages={(messages ?? []) as ChatUIMessage[]}
     />
   )
 }
@@ -101,7 +113,7 @@ function ChatView({
   chatId: string
   botName: string
   transport: ReturnType<typeof useTriggerChatTransport<typeof chatAgent>>
-  initialMessages: UIMessage[]
+  initialMessages: ChatUIMessage[]
 }) {
   const [input, setInput] = useState("")
   const {
@@ -111,7 +123,7 @@ function ChatView({
     status,
     stop: stopLocally,
     error,
-  } = useChat({
+  } = useChat<ChatUIMessage>({
     id: chatId,
     messages: initialMessages,
     transport,
@@ -145,34 +157,46 @@ function ChatView({
             />
           ) : (
             messages.map((message, index) => {
-              const hasText = message.parts.some(
-                (part) => part.type === "text" && part.text.length > 0
-              )
               const sources = message.parts.filter(
                 (part) => part.type === "source-url"
               )
-              const isPending =
-                index === messages.length - 1 &&
+              const isLast = index === messages.length - 1
+              const lastPart = message.parts.at(-1)
+              // Something is on its way but nothing new is showing yet: no
+              // text so far, or a tool call has just finished.
+              const isWorking =
+                isLast &&
                 message.role === "assistant" &&
-                !hasText &&
-                (status === "submitted" || status === "streaming")
+                (status === "submitted" || status === "streaming") &&
+                (lastPart?.type !== "text" || lastPart.text.length === 0)
 
               return (
                 <Message from={message.role} key={message.id}>
-                  {hasText && (
-                    // Both sides are rounded bubbles.
-                    <MessageContent className="rounded-2xl bg-secondary px-3 py-2 group-[.is-user]:rounded-2xl group-[.is-user]:px-3 group-[.is-user]:py-2">
-                      {message.parts.map((part, partIndex) =>
-                        part.type === "text" ? (
-                          <MessageResponse key={`${message.id}-${partIndex}`}>
+                  {/* Text and tool calls in the order they happened. */}
+                  {message.parts.map((part, partIndex) => {
+                    const key = `${message.id}-${partIndex}`
+                    if (part.type === "text") {
+                      if (part.text.length === 0) return null
+                      return (
+                        // Both sides are rounded bubbles.
+                        <MessageContent
+                          key={key}
+                          className="rounded-2xl bg-secondary px-3 py-2 group-[.is-user]:rounded-2xl group-[.is-user]:px-3 group-[.is-user]:py-2"
+                        >
+                          <MessageResponse>
                             {stripCitationMarkers(part.text)}
                           </MessageResponse>
-                        ) : null
-                      )}
-                    </MessageContent>
-                  )}
-                  {isPending && (
-                    <p className="text-sm text-muted-foreground">Searching…</p>
+                        </MessageContent>
+                      )
+                    }
+                    return <ToolCall key={key} part={part} />
+                  })}
+                  {isWorking && (
+                    <Shimmer className="text-sm">
+                      {lastPart && lastPart.type !== "text"
+                        ? "Working…"
+                        : "Thinking…"}
+                    </Shimmer>
                   )}
                   {/* Web pages the answer came from. */}
                   {sources.length > 0 && (
@@ -245,6 +269,174 @@ function ChatView({
         </PromptInput>
       </div>
     </div>
+  )
+}
+
+/** What each computer-use call did, in a few words. */
+function toolTitle(part: ComputerToolPart): string {
+  switch (part.type) {
+    case "tool-bash":
+      return part.input?.command
+        ? `Ran ${truncate(part.input.command, 60)}`
+        : "Ran a command"
+    case "tool-read_file":
+      return part.input?.path ? `Read ${part.input.path}` : "Read a file"
+    case "tool-write_file":
+      return part.input?.path ? `Wrote ${part.input.path}` : "Wrote a file"
+    case "tool-list_files":
+      return `Listed ${part.input?.path ?? "the home folder"}`
+    case "tool-mouse_click":
+      return part.input?.x !== undefined
+        ? `${part.input.double ? "Double-clicked" : "Clicked"} at ${part.input.x}, ${part.input.y}`
+        : "Clicked"
+    case "tool-mouse_move":
+      return part.input?.x !== undefined
+        ? `Moved the mouse to ${part.input.x}, ${part.input.y}`
+        : "Moved the mouse"
+    case "tool-mouse_scroll":
+      return part.input?.direction
+        ? `Scrolled ${part.input.direction}`
+        : "Scrolled"
+    case "tool-keyboard_type":
+      return part.input?.text
+        ? `Typed "${truncate(part.input.text, 40)}"`
+        : "Typed"
+    case "tool-keyboard_press":
+      return part.input?.key
+        ? `Pressed ${[...(part.input.modifiers ?? []), part.input.key].join("+")}`
+        : "Pressed a key"
+    case "tool-view_screen":
+      return "Looked at the screen"
+    case "tool-show_screen":
+      return "Showed the screen"
+  }
+}
+
+function truncate(text: string, max: number) {
+  const line = text.replace(/\s+/g, " ").trim()
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+type ComputerToolPart = Extract<
+  MessagePart,
+  {
+    type:
+      | "tool-bash"
+      | "tool-read_file"
+      | "tool-write_file"
+      | "tool-list_files"
+      | "tool-mouse_click"
+      | "tool-mouse_move"
+      | "tool-mouse_scroll"
+      | "tool-keyboard_type"
+      | "tool-keyboard_press"
+      | "tool-view_screen"
+      | "tool-show_screen"
+  }
+>
+
+const COMPUTER_TOOL_TYPES = new Set<string>([
+  "tool-bash",
+  "tool-read_file",
+  "tool-write_file",
+  "tool-list_files",
+  "tool-mouse_click",
+  "tool-mouse_move",
+  "tool-mouse_scroll",
+  "tool-keyboard_type",
+  "tool-keyboard_press",
+  "tool-view_screen",
+  "tool-show_screen",
+])
+
+function isComputerToolPart(part: MessagePart): part is ComputerToolPart {
+  return COMPUTER_TOOL_TYPES.has(part.type)
+}
+
+/**
+ * One computer-use call. Each is a collapsed row that opens to its details.
+ * show_screen also puts the screenshot in the chat; view_screen's screenshot
+ * is only for the bot, so it never shows here.
+ */
+function ToolCall({ part }: { part: MessagePart }) {
+  // Other parts (sources, web search, step markers) render elsewhere or not at all.
+  if (!isComputerToolPart(part)) return null
+
+  const header = (
+    <ToolHeader title={toolTitle(part)} type={part.type} state={part.state} />
+  )
+
+  if (part.type === "tool-show_screen" && part.state === "output-available") {
+    return (
+      <figure className="flex flex-col gap-2">
+        {/* A data URL from the tool result, so next/image has nothing to optimize. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`data:${part.output.mediaType};base64,${part.output.image}`}
+          alt="Screenshot of the bot's screen"
+          width={part.output.width}
+          height={part.output.height}
+          className="h-auto w-full max-w-2xl rounded-md border"
+        />
+        <figcaption className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MonitorIcon className="size-3.5" />
+          The bot&apos;s screen
+        </figcaption>
+      </figure>
+    )
+  }
+
+  if (part.type === "tool-view_screen" || part.type === "tool-show_screen") {
+    return (
+      <Tool>
+        {header}
+        {part.state === "output-error" && (
+          <ToolContent>
+            <ToolOutput output={undefined} errorText={part.errorText} />
+          </ToolContent>
+        )}
+      </Tool>
+    )
+  }
+
+  return (
+    <Tool>
+      {header}
+      <ToolContent>
+        {part.type === "tool-bash" ? (
+          <>
+            {part.input?.command && (
+              <CodeBlock code={part.input.command} language="bash" />
+            )}
+            {part.state === "output-available" && (
+              <ToolOutput
+                output={
+                  <CodeBlock
+                    code={part.output.output || "(no output)"}
+                    language="log"
+                  />
+                }
+                errorText={
+                  part.output.exitCode === 0
+                    ? undefined
+                    : `Exited with code ${part.output.exitCode}`
+                }
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <ToolInput input={part.input} />
+            {part.state === "output-available" && (
+              <ToolOutput output={part.output} errorText={undefined} />
+            )}
+          </>
+        )}
+        {part.state === "output-error" && (
+          <ToolOutput output={undefined} errorText={part.errorText} />
+        )}
+      </ToolContent>
+    </Tool>
   )
 }
 

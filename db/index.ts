@@ -1,5 +1,6 @@
-import "server-only"
-
+// Also imported by the Trigger.dev chat agent, which runs outside Next.js,
+// so this module is not marked "server-only". DATABASE_URL is not public,
+// so a browser import fails on the check below anyway.
 import { drizzle } from "drizzle-orm/node-postgres"
 import { Pool } from "pg"
 
