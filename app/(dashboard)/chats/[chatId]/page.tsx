@@ -30,18 +30,22 @@ export default async function ChatPage({
     // The header's desktop button toggles the panel on the right.
     // key: each chat has its own bot, sandbox and desktop.
     <DesktopPanelProvider key={chat.id} chatId={chat.id} botName={name}>
-      {/* Fill the viewport so the conversation scrolls, not the page. */}
-      <ResizablePanelGroup orientation="horizontal" className="h-svh">
-        <ResizablePanel id="chat" minSize="30%">
-          <div className="flex h-full min-w-0 flex-col">
-            <ChatHeader name={name} bot={chat.bot} />
-            {/* key: a fresh chat state for each chat. */}
-            <Chat key={chat.id} chatId={chat.id} botName={name} />
-          </div>
-        </ResizablePanel>
-        <ResizableHandle withHandle />
-        <DesktopPanel />
-      </ResizablePanelGroup>
+      {/* Fill the viewport so the conversation scrolls, not the page. The
+          group sets an inline height of 100%, so the fixed height goes on
+          this wrapper rather than on the group. */}
+      <div className="h-svh overflow-hidden">
+        <ResizablePanelGroup orientation="horizontal">
+          <ResizablePanel id="chat" minSize="30%">
+            <div className="flex h-full min-w-0 flex-col">
+              <ChatHeader name={name} bot={chat.bot} />
+              {/* key: a fresh chat state for each chat. */}
+              <Chat key={chat.id} chatId={chat.id} botName={name} />
+            </div>
+          </ResizablePanel>
+          <ResizableHandle withHandle />
+          <DesktopPanel />
+        </ResizablePanelGroup>
+      </div>
     </DesktopPanelProvider>
   )
 }

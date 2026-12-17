@@ -237,8 +237,9 @@ export function DesktopPanel() {
       // Also catches opening and closing by dragging the handle.
       onResize={(size) => onPanelResize(size.asPercentage > 0)}
     >
-      <div className="flex size-full items-center justify-center p-3">
-        {/* 4:3 like the 1024x768 desktop; the shared iframe is laid over it. */}
+      <div className="flex size-full items-start p-3">
+        {/* Pinned to the top, 4:3 like the 1024x768 desktop; the shared
+            iframe is laid over it. */}
         <div
           ref={setPanelSlot}
           className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-md border bg-muted text-sm text-muted-foreground"
