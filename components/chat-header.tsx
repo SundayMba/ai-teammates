@@ -1,7 +1,6 @@
-import { MonitorIcon } from "lucide-react"
-
 import { BotDialog, type EditableBot } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { DesktopPanelToggle } from "@/components/desktop-panel"
 import { Button } from "@/components/ui/button"
 
 export function ChatHeader({
@@ -36,11 +35,8 @@ export function ChatHeader({
       ) : (
         <div className="flex min-w-0 items-center gap-2">{identity}</div>
       )}
-      {/* Not wired up yet: intentionally does nothing. */}
-      <Button type="button" variant="ghost" size="icon-sm">
-        <MonitorIcon />
-        <span className="sr-only">Desktop</span>
-      </Button>
+      {/* Opens the desktop panel on the right of the page. */}
+      <DesktopPanelToggle />
     </header>
   )
 }

@@ -3,6 +3,12 @@ import { notFound } from "next/navigation"
 
 import { Chat } from "@/components/chat"
 import { ChatHeader } from "@/components/chat-header"
+import { DesktopPanel, DesktopPanelProvider } from "@/components/desktop-panel"
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable"
 import { getChat } from "@/queries/chats"
 
 export default async function ChatPage({
@@ -21,11 +27,21 @@ export default async function ChatPage({
   const name = chat.name ?? chat.bot?.name ?? "Untitled chat"
 
   return (
-    // Fill the viewport so the conversation scrolls, not the page.
-    <div className="flex h-svh flex-col">
-      <ChatHeader name={name} bot={chat.bot} />
-      {/* key: a fresh chat state for each chat. */}
-      <Chat key={chat.id} chatId={chat.id} botName={name} />
-    </div>
+    // The header's desktop button toggles the panel on the right.
+    // key: each chat has its own bot, sandbox and desktop.
+    <DesktopPanelProvider key={chat.id} chatId={chat.id} botName={name}>
+      {/* Fill the viewport so the conversation scrolls, not the page. */}
+      <ResizablePanelGroup orientation="horizontal" className="h-svh">
+        <ResizablePanel id="chat" minSize="30%">
+          <div className="flex h-full min-w-0 flex-col">
+            <ChatHeader name={name} bot={chat.bot} />
+            {/* key: a fresh chat state for each chat. */}
+            <Chat key={chat.id} chatId={chat.id} botName={name} />
+          </div>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <DesktopPanel />
+      </ResizablePanelGroup>
+    </DesktopPanelProvider>
   )
 }
