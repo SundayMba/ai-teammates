@@ -24,6 +24,7 @@
     "@base-ui/react": "^1.9.0",
     "@clerk/nextjs": "^7.11.0",
     "@clerk/ui": "^1.47.2",
+    "@daytona/sdk": "^2.10.0",
     "@dicebear/core": "^11.2.0",
     "@dicebear/styles": "^11.2.0",
     "@hookform/resolvers": "^7.0.12",
