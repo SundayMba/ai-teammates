@@ -1,6 +1,8 @@
 "use client"
 
 import { MaximizeIcon, MonitorIcon, RotateCcwIcon } from "lucide-react"
+import type RFB from "@novnc/novnc"
+import { cn } from "cn"
 import {
   createContext,
   use,
@@ -8,6 +10,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react"
 import { usePanelRef } from "react-resizable-panels"
 
@@ -50,8 +53,8 @@ function useDesktopPanel() {
 
 /**
  * The bot's desktop, shown in the panel on the right and full screen in a
- * dialog. Its noVNC iframe is rendered once, here, and laid over whichever of
- * the two is showing, so it never moves in the DOM and never reloads.
+ * dialog. Its noVNC connection is made once, here, and laid over whichever
+ * of the two is showing, so it never moves in the DOM and never reconnects.
  */
 export function DesktopPanelProvider({
   chatId,
@@ -70,6 +73,7 @@ export function DesktopPanelProvider({
   const [dialogSlot, setDialogSlot] = useState<HTMLDivElement | null>(null)
   // onResize fires many times while the panel opens; ask for a link once.
   const requested = useRef(false)
+  const rfbRef = useRef<RFB | null>(null)
 
   function load() {
     requested.current = true
@@ -106,13 +110,14 @@ export function DesktopPanelProvider({
           url={link.url}
           target={target}
           fullScreen={fullScreen}
+          rfbRef={rfbRef}
           onExpand={() => setFullScreen(true)}
         />
       )}
       <Dialog
         open={fullScreen}
         // Not modal: a modal dialog would pull keyboard focus back out of
-        // the iframe, which sits outside it in the DOM.
+        // the desktop, which sits outside it in the DOM.
         modal={false}
         disablePointerDismissal
         onOpenChange={(nextOpen, details) => {
@@ -124,6 +129,10 @@ export function DesktopPanelProvider({
           }
           setFullScreen(nextOpen)
         }}
+        // Once it has opened, keys go straight to the desktop.
+        onOpenChangeComplete={(isOpen) => {
+          if (isOpen) rfbRef.current?.focus()
+        }}
       >
         <DialogContent className="flex h-[calc(100svh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col gap-3 sm:max-w-none">
           <DialogHeader className="pr-8">
@@ -132,7 +141,7 @@ export function DesktopPanelProvider({
               The bot&apos;s sandbox desktop. Mouse and keyboard input go to it.
             </DialogDescription>
           </DialogHeader>
-          {/* The shared iframe is laid over this box. */}
+          {/* The shared desktop is laid over this box. */}
           <div
             ref={setDialogSlot}
             className="min-h-0 flex-1 overflow-hidden rounded-md bg-black"
@@ -144,21 +153,27 @@ export function DesktopPanelProvider({
 }
 
 /**
- * The one noVNC iframe. It stays in place in the DOM and follows `target`'s
- * position on screen; with no target it is hidden but stays connected.
+ * The one noVNC connection. Its element stays in place in the DOM and
+ * follows `target`'s position on screen; with no target it is hidden but
+ * stays connected. View-only in the panel, interactive full screen.
  */
 function DesktopFrame({
   url,
   target,
   fullScreen,
+  rfbRef,
   onExpand,
 }: {
   url: string
   target: HTMLElement | null
   fullScreen: boolean
+  rfbRef: RefObject<RFB | null>
   onExpand: () => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const screenRef = useRef<HTMLDivElement>(null)
+  const viewOnlyRef = useRef(!fullScreen)
+  const [connected, setConnected] = useState(false)
 
   useEffect(() => {
     const host = hostRef.current
@@ -190,19 +205,64 @@ function DesktopFrame({
     return () => cancelAnimationFrame(frame)
   }, [target])
 
+  // Connect once per link, and reconnect after a drop (a network blip or the
+  // sandbox stopping and starting again).
+  useEffect(() => {
+    const screen = screenRef.current
+    if (!screen) return
+    let disposed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+
+    async function connect() {
+      // noVNC needs the browser, so it loads on the client only.
+      const { default: RFB } = await import("@novnc/novnc")
+      if (disposed || !screen) return
+      const rfb = new RFB(screen, url, { shared: true })
+      // Fit the whole 1024x768 desktop in the panel and in the dialog.
+      rfb.scaleViewport = true
+      rfb.background = "transparent"
+      rfb.viewOnly = viewOnlyRef.current
+      rfb.addEventListener("connect", () => setConnected(true))
+      rfb.addEventListener("disconnect", () => {
+        setConnected(false)
+        if (rfbRef.current === rfb) rfbRef.current = null
+        if (!disposed) retry = setTimeout(connect, 2000)
+      })
+      rfbRef.current = rfb
+    }
+
+    connect()
+    return () => {
+      disposed = true
+      clearTimeout(retry)
+      rfbRef.current?.disconnect()
+      rfbRef.current = null
+    }
+  }, [url, rfbRef])
+
+  // Input goes to the desktop only while it's full screen.
+  useEffect(() => {
+    viewOnlyRef.current = !fullScreen
+    if (rfbRef.current) rfbRef.current.viewOnly = !fullScreen
+  }, [fullScreen, rfbRef])
+
   return (
     <div
       ref={hostRef}
       // Above the dialog (z-50) when full screen; below popovers otherwise.
-      className={fullScreen ? "fixed z-60" : "fixed z-40"}
+      className={cn(
+        "fixed overflow-hidden rounded-md bg-black",
+        fullScreen ? "z-60" : "z-40"
+      )}
       style={{ visibility: "hidden" }}
     >
-      <iframe
-        src={url}
-        title="Bot desktop"
-        allow="clipboard-read; clipboard-write"
-        className="size-full border-0 bg-black"
-      />
+      <div ref={screenRef} className="size-full" />
+      {!connected && (
+        <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/70">
+          <Spinner />
+          Connecting to the desktop…
+        </div>
+      )}
       {/* In the panel the preview is view-only: a click opens full screen. */}
       {!fullScreen && (
         <button
@@ -239,7 +299,7 @@ export function DesktopPanel() {
     >
       <div className="flex size-full items-start p-3">
         {/* Pinned to the top, 4:3 like the 1024x768 desktop; the shared
-            iframe is laid over it. */}
+            desktop is laid over it. */}
         <div
           ref={setPanelSlot}
           className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-md border bg-muted text-sm text-muted-foreground"

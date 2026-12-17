@@ -8,16 +8,18 @@ import { bots } from "@/db/schema"
 import { ensureDesktop, openSandbox } from "@/lib/sandbox"
 import { getChat } from "@/queries/chats"
 
-/** noVNC's web client listens on this port in Daytona's default sandboxes. */
+/** noVNC's websockify proxy listens on this port in Daytona's default sandboxes. */
 const NOVNC_PORT = 6080
 /** How long the desktop link works; the page asks for a new one on reload. */
 const LINK_SECONDS = 8 * 60 * 60
 
 /**
- * A link to the chat bot's desktop for the noVNC web client, made with a
- * signed preview URL: it works only for that port, expires, and needs no
- * headers, so it can be embedded in an iframe. Starts the sandbox and its
- * desktop if they aren't running.
+ * The WebSocket address of the chat bot's desktop (its noVNC websockify
+ * endpoint), made from a signed preview URL: it works only for that port,
+ * expires, and needs no headers. The page connects to it with the noVNC
+ * client directly. WebSocket connections skip Daytona's preview warning
+ * page, which loading Daytona's own vnc.html in an iframe would show.
+ * Starts the sandbox and its desktop if they aren't running.
  */
 export async function getDesktopUrl(chatId: string) {
   const { isAuthenticated } = await auth()
@@ -37,13 +39,5 @@ export async function getDesktopUrl(chatId: string) {
   await ensureDesktop(sandbox)
   const { url } = await sandbox.getSignedPreviewUrl(NOVNC_PORT, LINK_SECONDS)
 
-  const params = new URLSearchParams({
-    autoconnect: "true",
-    // Scale the 1024x768 desktop to fit the frame, in the panel and full screen.
-    resize: "scale",
-    // Reconnect on its own after a network blip or a sandbox restart.
-    reconnect: "true",
-    reconnect_delay: "2000",
-  })
-  return `${url}/vnc.html?${params}`
+  return `${url.replace(/^https:/, "wss:")}/websockify`
 }
