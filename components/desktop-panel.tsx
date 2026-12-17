@@ -218,7 +218,7 @@ function DesktopFrame({
       const { default: RFB } = await import("@novnc/novnc")
       if (disposed || !screen) return
       const rfb = new RFB(screen, url, { shared: true })
-      // Fit the whole 1024x768 desktop in the panel and in the dialog.
+      // Fit the whole 1280x720 desktop in the panel and in the dialog.
       rfb.scaleViewport = true
       rfb.background = "transparent"
       rfb.viewOnly = viewOnlyRef.current
@@ -298,11 +298,11 @@ export function DesktopPanel() {
       onResize={(size) => onPanelResize(size.asPercentage > 0)}
     >
       <div className="flex size-full items-start p-3">
-        {/* Pinned to the top, 4:3 like the 1024x768 desktop; the shared
+        {/* Pinned to the top, 16:9 like the 1280x720 desktop; the shared
             desktop is laid over it. */}
         <div
           ref={setPanelSlot}
-          className="flex aspect-4/3 w-full items-center justify-center overflow-hidden rounded-md border bg-muted text-sm text-muted-foreground"
+          className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-md border bg-muted text-sm text-muted-foreground"
         >
           {link.status === "loading" && (
             <span className="flex items-center gap-2">

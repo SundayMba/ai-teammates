@@ -11,7 +11,8 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
     "db:studio": "drizzle-kit studio",
-    "db:push": "drizzle-kit push --force"
+    "db:push": "drizzle-kit push --force",
+    "sandbox:image": "daytona image build ai-teammates-bot --context sandbox --dockerfile Dockerfile --timeout 20m"
   },
   "dependencies": {
     "@ai-sdk/cerebras": "^3.0.101",

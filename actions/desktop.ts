@@ -5,21 +5,17 @@ import { eq } from "drizzle-orm"
 
 import { db } from "@/db"
 import { bots } from "@/db/schema"
-import { ensureDesktop, openSandbox } from "@/lib/sandbox"
+import { desktopVncUrl, ensureDesktop, openSandbox } from "@/lib/sandbox"
 import { getChat } from "@/queries/chats"
 
-/** noVNC's websockify proxy listens on this port in Daytona's default sandboxes. */
-const NOVNC_PORT = 6080
 /** How long the desktop link works; the page asks for a new one on reload. */
 const LINK_SECONDS = 8 * 60 * 60
 
 /**
- * The WebSocket address of the chat bot's desktop (its noVNC websockify
- * endpoint), made from a signed preview URL: it works only for that port,
- * expires, and needs no headers. The page connects to it with the noVNC
- * client directly. WebSocket connections skip Daytona's preview warning
- * page, which loading Daytona's own vnc.html in an iframe would show.
- * Starts the sandbox and its desktop if they aren't running.
+ * The WebSocket address of the chat bot's desktop, for the page's noVNC
+ * client. Its token reaches only that sandbox's desktop and expires, so it
+ * can go to the browser. Resumes the sandbox and starts its desktop if
+ * needed.
  */
 export async function getDesktopUrl(chatId: string) {
   const { isAuthenticated } = await auth()
@@ -37,7 +33,5 @@ export async function getDesktopUrl(chatId: string) {
 
   const sandbox = await openSandbox(bot.sandboxId)
   await ensureDesktop(sandbox)
-  const { url } = await sandbox.getSignedPreviewUrl(NOVNC_PORT, LINK_SECONDS)
-
-  return `${url.replace(/^https:/, "wss:")}/websockify`
+  return desktopVncUrl(sandbox, LINK_SECONDS)
 }

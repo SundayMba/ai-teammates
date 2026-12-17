@@ -4,13 +4,13 @@ import type { InferChatUIMessageFromTools } from "@trigger.dev/sdk/ai"
 import { tool } from "ai"
 import { z } from "zod"
 
-import { ensureDesktop, type Sandbox } from "@/lib/sandbox"
+import { DESKTOP_DISPLAY, ensureDesktop, type Sandbox } from "@/lib/sandbox"
 
 /** Long outputs are cut so one command can't fill the model's context. */
 const MAX_OUTPUT_CHARS = 20_000
 const HOME = "/home/daytona"
 /** The desktop the sandbox shows; coordinates are in these pixels. */
-export const SCREEN = { width: 1024, height: 768 }
+export const SCREEN = { width: 1280, height: 720 }
 
 function clip(text: string) {
   return text.length > MAX_OUTPUT_CHARS
@@ -21,10 +21,6 @@ function clip(text: string) {
 /** Paths may be relative to the home folder. */
 function resolvePath(path: string) {
   return path.startsWith("/") ? path : `${HOME}/${path}`
-}
-
-function shellQuote(value: string) {
-  return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
 const x = z
@@ -51,7 +47,7 @@ export type Screenshot = {
 
 async function takeScreenshot(sandbox: Sandbox): Promise<Screenshot> {
   await ensureDesktop(sandbox)
-  const shot = await sandbox.computerUse.screenshot.takeCompressed({
+  const shot = await sandbox.computerUse.screen.screenshot({
     format: "jpeg",
     quality: 70,
     showCursor: true,
@@ -62,11 +58,9 @@ async function takeScreenshot(sandbox: Sandbox): Promise<Screenshot> {
     mediaType: "image/jpeg",
     width: SCREEN.width,
     height: SCREEN.height,
-    cursor:
-      shot.cursorPosition?.x !== undefined &&
-      shot.cursorPosition.y !== undefined
-        ? { x: shot.cursorPosition.x, y: shot.cursorPosition.y }
-        : null,
+    cursor: shot.cursorPosition
+      ? { x: shot.cursorPosition.x, y: shot.cursorPosition.y }
+      : null,
   }
 }
 
@@ -122,14 +116,24 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
           .describe("How long to wait before giving up. Defaults to 120."),
       }),
       execute: async ({ command, cwd, timeoutSeconds }) => {
-        const sandbox = await getSandbox()
-        const response = await sandbox.process.executeCommand(
-          command,
-          cwd ? resolvePath(cwd) : HOME,
-          { DISPLAY: ":0" },
-          timeoutSeconds ?? 120
-        )
-        return { exitCode: response.exitCode, output: clip(response.result) }
+        // The desktop must be up for a graphical app the command opens, or
+        // the app finds no display and quits.
+        const sandbox = await desktop()
+        const seconds = timeoutSeconds ?? 120
+        const result = await sandbox.process.run(command, {
+          cwd: cwd ? resolvePath(cwd) : HOME,
+          env: { DISPLAY: DESKTOP_DISPLAY },
+          timeoutSeconds: seconds,
+        })
+        if (result.reason === "timed_out") {
+          throw new Error(
+            `The command didn't finish within ${seconds} seconds and is still running in the background.`
+          )
+        }
+        return {
+          exitCode: result.exitCode ?? null,
+          output: clip(result.output),
+        }
       },
     }),
 
@@ -142,8 +146,8 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       execute: async ({ path }) => {
         const sandbox = await getSandbox()
         const file = resolvePath(path)
-        const content = await sandbox.fs.downloadFile(file)
-        return { path: file, content: clip(content.toString("utf8")) }
+        const content = await sandbox.fs.readText(file)
+        return { path: file, content: clip(content) }
       },
     }),
 
@@ -157,11 +161,9 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       execute: async ({ path, content }) => {
         const sandbox = await getSandbox()
         const file = resolvePath(path)
-        const folder = file.slice(0, file.lastIndexOf("/")) || "/"
-        await sandbox.process.executeCommand(`mkdir -p ${shellQuote(folder)}`)
-        const bytes = Buffer.from(content, "utf8")
-        await sandbox.fs.uploadFile(bytes, file)
-        return { path: file, bytes: bytes.length }
+        // Creates missing parent folders.
+        await sandbox.fs.writeText(file, content)
+        return { path: file, bytes: Buffer.byteLength(content, "utf8") }
       },
     }),
 
@@ -177,10 +179,10 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       execute: async ({ path }) => {
         const sandbox = await getSandbox()
         const folder = path ? resolvePath(path) : HOME
-        const files = await sandbox.fs.listFiles(folder)
+        const { items } = await sandbox.fs.list(folder)
         return {
           path: folder,
-          entries: files
+          entries: items
             .map((file) => ({
               name: file.name,
               type: file.isDir ? ("folder" as const) : ("file" as const),
@@ -205,7 +207,12 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       }),
       execute: async ({ x, y, button, double }) => {
         const sandbox = await desktop()
-        await sandbox.computerUse.mouse.click(x, y, button ?? "left", double)
+        await sandbox.computerUse.mouse.click({
+          x,
+          y,
+          button: button ?? "left",
+          double,
+        })
         return { x, y, button: button ?? "left", double: double ?? false }
       },
     }),
@@ -215,7 +222,7 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       inputSchema: z.object({ x, y }),
       execute: async ({ x, y }) => {
         const sandbox = await desktop()
-        const position = await sandbox.computerUse.mouse.move(x, y)
+        const position = await sandbox.computerUse.mouse.move({ x, y })
         return { x: position.x, y: position.y }
       },
     }),
@@ -225,7 +232,7 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       inputSchema: z.object({
         x,
         y,
-        direction: z.enum(["up", "down", "left", "right"]),
+        direction: z.enum(["up", "down"]),
         amount: z
           .number()
           .int()
@@ -236,7 +243,12 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       }),
       execute: async ({ x, y, direction, amount }) => {
         const sandbox = await desktop()
-        await sandbox.computerUse.mouse.scroll(x, y, direction, amount ?? 3)
+        await sandbox.computerUse.mouse.scroll({
+          x,
+          y,
+          direction,
+          amount: amount ?? 3,
+        })
         return { x, y, direction, amount: amount ?? 3 }
       },
     }),
@@ -249,7 +261,7 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       }),
       execute: async ({ text }) => {
         const sandbox = await desktop()
-        await sandbox.computerUse.keyboard.type(text)
+        await sandbox.computerUse.keyboard.type({ text })
         return { typed: text.length }
       },
     }),
@@ -271,7 +283,7 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
       }),
       execute: async ({ key, modifiers }) => {
         const sandbox = await desktop()
-        await sandbox.computerUse.keyboard.press(key, modifiers)
+        await sandbox.computerUse.keyboard.key({ key, modifiers })
         return { key, modifiers: modifiers ?? [] }
       },
     }),

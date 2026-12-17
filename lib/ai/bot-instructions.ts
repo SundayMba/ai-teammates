@@ -24,10 +24,9 @@ export function buildBotInstructions(bot: BotIdentity, now = new Date()) {
         "You have your own sandbox: an isolated Linux computer, provided by Daytona, that belongs to you alone and is not shared with any other teammate.",
         "- It runs Debian Linux as the user `daytona`, whose home folder is `/home/daytona`. The user has sudo.",
         "- Python, Node.js, npm, git and the Chromium browser come installed.",
-        "- It has a desktop with a 1024x768 screen. Screen positions are in pixels from its top-left corner.",
-        "- It has 1 vCPU, 1 GiB of memory and 3 GiB of disk.",
+        "- It has a desktop with a 1280x720 screen. Screen positions are in pixels from its top-left corner.",
+        "- It has internet access.",
         "- Its files stay between conversations for as long as you exist, and it is deleted when you are.",
-        "- Its internet access may be limited.",
       ].join("\n")
     )
   }
