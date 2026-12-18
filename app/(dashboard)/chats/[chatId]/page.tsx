@@ -9,6 +9,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable"
+import { getBots } from "@/queries/bots"
 import { getChat } from "@/queries/chats"
 
 export default async function ChatPage({
@@ -27,7 +28,16 @@ export default async function ChatPage({
   const name = chat.name ?? chat.bot?.name ?? "Untitled chat"
   const group = chat.kind === "group"
 
-  const header = <ChatHeader name={name} group={group} bots={chat.bots} />
+  const header = (
+    <ChatHeader
+      chatId={chat.id}
+      name={name}
+      group={group}
+      bots={chat.bots}
+      // A group's edit dialog picks members from all of the user's bots.
+      allBots={group ? await getBots() : undefined}
+    />
+  )
   // key: a fresh chat state for each chat.
   const conversation = (
     <Chat

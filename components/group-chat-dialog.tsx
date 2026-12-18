@@ -1,11 +1,28 @@
 "use client"
 
 import { zodResolver } from "@hookform/resolvers/zod"
+import { Trash2Icon } from "lucide-react"
 import { useRouter } from "next/navigation"
+import { useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 
-import { createGroupChat } from "@/actions/chat"
+import {
+  createGroupChat,
+  deleteGroupChat,
+  updateGroupChat,
+} from "@/actions/chat"
 import { ChatAvatar } from "@/components/chat-avatar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -16,6 +33,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
 import {
   Field,
@@ -32,35 +50,71 @@ import { toast } from "@/components/ui/toast"
 import { groupChatInsertSchema, type GroupChatInsert } from "@/db/schema"
 import type { BotListItem } from "@/queries/bots"
 
+/** The fields the dialog edits when updating an existing group chat. */
+export type EditableGroupChat = {
+  id: string
+  name: string
+  /** Its bots, in the order they joined. */
+  botIds: string[]
+}
+
 type GroupChatDialogProps = {
   /** The user's bots, to pick members from. */
   bots: BotListItem[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  /** Pass a group chat to edit it; leave out to create a new one. */
+  group?: EditableGroupChat
+  /** Control the dialog from outside, e.g. from a menu item. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** A button that opens the dialog, e.g. the chat header. */
+  trigger?: React.ReactElement
 }
 
-/** Creates a group chat from a name and two or more of the user's bots. */
+/**
+ * Creates a group chat from a name and two or more of the user's bots, or
+ * edits one: rename it, change its members, or delete it.
+ */
 export function GroupChatDialog({
   bots,
-  open,
+  group,
+  open: openProp,
   onOpenChange,
+  trigger,
 }: GroupChatDialogProps) {
+  const [openState, setOpenState] = useState(false)
+  const open = openProp ?? openState
   const router = useRouter()
 
+  function setOpen(next: boolean) {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={setOpen}>
+      {trigger && <DialogTrigger render={trigger} />}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New group chat</DialogTitle>
+          <DialogTitle>
+            {group ? "Edit group chat" : "New group chat"}
+          </DialogTitle>
           <DialogDescription>
-            Name the group and pick which bots are in it.
+            {group
+              ? "Rename it, or change which bots are in it."
+              : "Name the group and pick which bots are in it."}
           </DialogDescription>
         </DialogHeader>
         <GroupChatForm
           bots={bots}
-          onCreated={(chatId) => {
-            onOpenChange(false)
-            router.push(`/chats/${chatId}`)
+          group={group}
+          onSaved={(chatId) => {
+            setOpen(false)
+            if (!group) router.push(`/chats/${chatId}`)
+          }}
+          onDeleted={() => {
+            setOpen(false)
+            // The chat is gone, so leave its page.
+            router.push("/")
           }}
         />
       </DialogContent>
@@ -70,29 +124,43 @@ export function GroupChatDialog({
 
 function GroupChatForm({
   bots,
-  onCreated,
+  group,
+  onSaved,
+  onDeleted,
 }: {
   bots: BotListItem[]
-  onCreated: (chatId: string) => void
+  group?: EditableGroupChat
+  onSaved: (chatId: string) => void
+  onDeleted: () => void
 }) {
   const form = useForm<GroupChatInsert>({
     resolver: zodResolver(groupChatInsertSchema),
-    defaultValues: { name: "", botIds: [] },
+    defaultValues: { name: group?.name ?? "", botIds: group?.botIds ?? [] },
   })
 
   async function onSubmit(values: GroupChatInsert) {
     try {
-      const chat = await createGroupChat(values)
-      toast.add({
-        type: "success",
-        title: "Group created",
-        description: `${chat.name} is ready.`,
-      })
-      onCreated(chat.id)
+      if (group) {
+        const updated = await updateGroupChat(group.id, values)
+        toast.add({
+          type: "success",
+          title: "Group updated",
+          description: `${updated.name} is saved.`,
+        })
+        onSaved(updated.id)
+      } else {
+        const created = await createGroupChat(values)
+        toast.add({
+          type: "success",
+          title: "Group created",
+          description: `${created.name} is ready.`,
+        })
+        onSaved(created.id)
+      }
     } catch {
       toast.add({
         type: "error",
-        title: "Couldn't create the group",
+        title: group ? "Couldn't save the group" : "Couldn't create the group",
         description: "Something went wrong. Please try again.",
       })
     }
@@ -144,7 +212,8 @@ function GroupChatForm({
                         onCheckedChange={(next) =>
                           field.onChange(
                             next
-                              ? [...field.value, bot.id]
+                              ? // New members join at the end.
+                                [...field.value, bot.id]
                               : field.value.filter((botId) => botId !== bot.id)
                           )
                         }
@@ -163,6 +232,7 @@ function GroupChatForm({
         />
 
         <DialogFooter>
+          {group && <DeleteGroupButton group={group} onDeleted={onDeleted} />}
           <DialogClose render={<Button type="button" variant="outline" />}>
             Cancel
           </DialogClose>
@@ -170,10 +240,76 @@ function GroupChatForm({
             {form.formState.isSubmitting && (
               <Spinner data-icon="inline-start" />
             )}
-            Create group
+            {group ? "Save changes" : "Create group"}
           </Button>
         </DialogFooter>
       </FieldGroup>
     </form>
+  )
+}
+
+function DeleteGroupButton({
+  group,
+  onDeleted,
+}: {
+  group: EditableGroupChat
+  onDeleted: () => void
+}) {
+  const [deleting, setDeleting] = useState(false)
+
+  async function handleDelete() {
+    setDeleting(true)
+    try {
+      await deleteGroupChat(group.id)
+      toast.add({
+        type: "success",
+        title: "Group deleted",
+        description: `${group.name} is gone. Its bots are still here.`,
+      })
+      onDeleted()
+    } catch {
+      setDeleting(false)
+      toast.add({
+        type: "error",
+        title: "Couldn't delete the group",
+        description: "Something went wrong. Please try again.",
+      })
+    }
+  }
+
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        render={
+          <Button type="button" variant="destructive" className="sm:mr-auto" />
+        }
+      >
+        <Trash2Icon data-icon="inline-start" />
+        Delete
+      </AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {group.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This deletes the group chat and its messages. Its bots stay. You
+            can&apos;t undo this.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel type="button" disabled={deleting}>
+            Cancel
+          </AlertDialogCancel>
+          <AlertDialogAction
+            type="button"
+            variant="destructive"
+            disabled={deleting}
+            onClick={handleDelete}
+          >
+            {deleting && <Spinner data-icon="inline-start" />}
+            Delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

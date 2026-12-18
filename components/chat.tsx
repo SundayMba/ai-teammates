@@ -117,8 +117,12 @@ export function Chat({
   /** The chat's bots in the order they joined. */
   bots: ChatBot[]
 }) {
-  // Group chats: who answers the next message. Starts with the first bot.
-  const [botId, setBotId] = useState(bots[0]?.id ?? "")
+  // Group chats: who answers the next message. Starts with the first bot,
+  // and falls back to it if the picked bot is removed from the group.
+  const [pickedBotId, setBotId] = useState(bots[0]?.id ?? "")
+  const botId = bots.some((bot) => bot.id === pickedBotId)
+    ? pickedBotId
+    : (bots[0]?.id ?? "")
 
   // `typeof chatAgent` is a type-only import: the task code stays on the server.
   const transport = useTriggerChatTransport<typeof chatAgent>({
