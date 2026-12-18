@@ -4,6 +4,7 @@ import type { InferChatUIMessageFromTools } from "@trigger.dev/sdk/ai"
 import { tool } from "ai"
 import { z } from "zod"
 
+import type { HandoffTool } from "@/lib/ai/handoff-tool"
 import { DESKTOP_DISPLAY, ensureDesktop, type Sandbox } from "@/lib/sandbox"
 
 /** Long outputs are cut so one command can't fill the model's context. */
@@ -308,5 +309,10 @@ export function createComputerTools(getSandbox: () => Promise<Sandbox>) {
 
 export type ComputerTools = ReturnType<typeof createComputerTools>
 
-/** Chat messages with typed parts for these tools, for the agent and UI. */
-export type ChatUIMessage = InferChatUIMessageFromTools<ComputerTools>
+/**
+ * Chat messages with typed parts for the bots' tools (handoff only appears in
+ * group chats), for the agent and UI.
+ */
+export type ChatUIMessage = InferChatUIMessageFromTools<
+  ComputerTools & { handoff: HandoffTool }
+>

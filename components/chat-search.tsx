@@ -4,7 +4,7 @@ import { SearchIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Suspense, use, useEffect, useState } from "react"
 
-import { ChatAvatar } from "@/components/chat-avatar"
+import { ChatIcon } from "@/components/group-chat-avatar"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -22,7 +22,10 @@ export type ChatSearchItem = {
   id: string
   name: string
   preview: string | null
-  avatar: string | null
+  /** A group chat shows its bots' faces together. */
+  group: boolean
+  /** The chat's bots' avatar seeds, in the order they joined. */
+  avatars: string[]
 }
 
 /**
@@ -115,8 +118,12 @@ function ChatSearchResults({
             keywords={[chat.name, chat.preview ?? ""]}
             onSelect={() => onSelect(chat.id)}
           >
-            {chat.avatar && (
-              <ChatAvatar seed={chat.avatar} className="size-6" />
+            {chat.avatars.length > 0 && (
+              <ChatIcon
+                group={chat.group}
+                seeds={chat.avatars}
+                className="size-6"
+              />
             )}
             <div className="flex min-w-0 flex-col">
               <span className="truncate">{chat.name}</span>

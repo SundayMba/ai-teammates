@@ -8,9 +8,9 @@ import { db } from "@/db"
 import { chatMembers, chats } from "@/db/schema"
 
 /**
- * One of the signed-in user's chats, with its first bot (group chats fall
- * back to the first bot that joined). Returns null when the chat doesn't
- * exist or belongs to someone else.
+ * One of the signed-in user's chats, with its bots in the order they joined.
+ * `bot` is the first: a direct chat's only bot. Returns null when the chat
+ * doesn't exist or belongs to someone else.
  */
 export const getChat = cache(async (chatId: string) => {
   const { isAuthenticated, userId } = await auth()
@@ -28,7 +28,6 @@ export const getChat = cache(async (chatId: string) => {
       members: {
         columns: {},
         orderBy: asc(chatMembers.joinedAt),
-        limit: 1,
         with: {
           bot: {
             columns: {
@@ -46,7 +45,11 @@ export const getChat = cache(async (chatId: string) => {
   if (!chat) return null
 
   const { members, ...rest } = chat
-  return { ...rest, bot: members[0]?.bot ?? null }
+  return {
+    ...rest,
+    bots: members.map((member) => member.bot),
+    bot: members[0]?.bot ?? null,
+  }
 })
 
 export type ChatDetail = NonNullable<Awaited<ReturnType<typeof getChat>>>

@@ -1,18 +1,30 @@
 import { BotDialog, type EditableBot } from "@/components/bot-dialog"
-import { ChatAvatar } from "@/components/chat-avatar"
 import { DesktopPanelToggle } from "@/components/desktop-panel"
+import { ChatIcon } from "@/components/group-chat-avatar"
 import { Button } from "@/components/ui/button"
 
+/**
+ * A direct chat's header edits its bot and toggles the desktop panel. A
+ * group chat's header only shows the group: it has no desktop panel.
+ */
 export function ChatHeader({
   name,
-  bot,
+  group,
+  bots,
 }: {
   name: string
-  bot: EditableBot | null
+  group: boolean
+  /** The chat's bots in the order they joined; a direct chat has one. */
+  bots: EditableBot[]
 }) {
+  const bot = group ? null : (bots[0] ?? null)
   const identity = (
     <>
-      {bot && <ChatAvatar seed={bot.avatar} className="size-6" />}
+      <ChatIcon
+        group={group}
+        seeds={bots.map((member) => member.avatar)}
+        className="size-6"
+      />
       <span className="truncate text-sm font-medium">{name}</span>
     </>
   )
@@ -36,7 +48,7 @@ export function ChatHeader({
         <div className="flex min-w-0 items-center gap-2">{identity}</div>
       )}
       {/* Opens the desktop panel on the right of the page. */}
-      <DesktopPanelToggle />
+      {!group && <DesktopPanelToggle />}
     </header>
   )
 }

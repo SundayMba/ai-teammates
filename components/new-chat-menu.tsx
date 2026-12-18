@@ -4,6 +4,7 @@ import { PlusIcon, UsersIcon } from "lucide-react"
 import { useState } from "react"
 
 import { BotDialog } from "@/components/bot-dialog"
+import { GroupChatDialog } from "@/components/group-chat-dialog"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -12,9 +13,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import type { BotListItem } from "@/queries/bots"
 
-export function NewChatMenu() {
+export function NewChatMenu({ bots }: { bots: BotListItem[] }) {
   const [botDialogOpen, setBotDialogOpen] = useState(false)
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false)
 
   return (
     <>
@@ -37,8 +40,7 @@ export function NewChatMenu() {
               <PlusIcon />
               Create new bot
             </DropdownMenuItem>
-            {/* Not built yet: intentionally does nothing. */}
-            <DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setGroupDialogOpen(true)}>
               <UsersIcon />
               Create group chat
             </DropdownMenuItem>
@@ -46,11 +48,16 @@ export function NewChatMenu() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Rendered outside the menu so it stays open after the menu closes. */}
+      {/* Rendered outside the menu so they stay open after the menu closes. */}
       <BotDialog
         open={botDialogOpen}
         onOpenChange={setBotDialogOpen}
         showTrigger={false}
+      />
+      <GroupChatDialog
+        bots={bots}
+        open={groupDialogOpen}
+        onOpenChange={setGroupDialogOpen}
       />
     </>
   )

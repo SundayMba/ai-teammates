@@ -2,9 +2,9 @@ import { UserButton } from "@clerk/nextjs"
 import { formatDistanceToNowStrict } from "date-fns"
 import { Suspense } from "react"
 
-import { ChatAvatar } from "@/components/chat-avatar"
 import { ChatMenuButton } from "@/components/chat-menu-button"
 import { ChatSearch, type ChatSearchItem } from "@/components/chat-search"
+import { ChatIcon } from "@/components/group-chat-avatar"
 import { NewChatMenu } from "@/components/new-chat-menu"
 import {
   Sidebar,
@@ -18,13 +18,16 @@ import {
   SidebarMenuSkeleton,
   SidebarRail,
 } from "@/components/ui/sidebar"
-import { getChats } from "@/queries/bots"
+import { getBots, getChats } from "@/queries/bots"
 
-export function AppSidebar() {
+export async function AppSidebar() {
+  // A short list the group chat form picks from.
+  const bots = await getBots()
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <NewChatMenu />
+        <NewChatMenu bots={bots} />
         {/* Not awaited: the button renders now, the list streams in. */}
         <ChatSearch chatsPromise={getSearchItems()} />
       </SidebarHeader>
@@ -77,7 +80,8 @@ async function getSearchItems(): Promise<ChatSearchItem[]> {
     id: chat.id,
     name: chat.name ?? chat.bot?.name ?? "Untitled chat",
     preview: chat.lastMessagePreview,
-    avatar: chat.bot?.avatar ?? null,
+    group: chat.kind === "group",
+    avatars: chat.bots.map((bot) => bot.avatar),
   }))
 }
 
@@ -90,12 +94,11 @@ async function ChatList() {
         chatId={chat.id}
         tooltip={chat.name ?? chat.bot?.name ?? "Untitled chat"}
       >
-        {chat.bot && (
-          <ChatAvatar
-            seed={chat.bot.avatar}
-            className="group-data-[collapsible=icon]:size-6"
-          />
-        )}
+        <ChatIcon
+          group={chat.kind === "group"}
+          seeds={chat.bots.map((bot) => bot.avatar)}
+          className="group-data-[collapsible=icon]:size-6"
+        />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
           <div className="flex items-baseline justify-between gap-2">
             <span className="truncate font-medium">

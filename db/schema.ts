@@ -9,7 +9,7 @@ import {
 } from "drizzle-orm/pg-core"
 import { createInsertSchema } from "drizzle-zod"
 import { nanoid } from "nanoid"
-import type { z } from "zod"
+import { z } from "zod"
 
 export const bots = pgTable(
   "bots",
@@ -85,6 +85,33 @@ export const chats = pgTable(
 
 export type Chat = typeof chats.$inferSelect
 export type NewChat = typeof chats.$inferInsert
+
+// What a user supplies when creating a group chat: its name and its bots.
+// Shared by the form and createGroupChat.
+export const groupChatInsertSchema = createInsertSchema(chats, {
+  // Direct chats have no name, so the column is nullable; groups need one.
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name the group.")
+    .max(50, "Keep the name under 50 characters."),
+})
+  .omit({
+    id: true,
+    userId: true,
+    kind: true,
+    lastMessagePreview: true,
+    lastMessageAt: true,
+    createdAt: true,
+  })
+  .extend({
+    botIds: z
+      .array(z.string())
+      .min(2, "Pick at least two bots.")
+      .max(20, "Pick at most 20 bots."),
+  })
+
+export type GroupChatInsert = z.infer<typeof groupChatInsertSchema>
 
 export const chatMembers = pgTable(
   "chat_members",

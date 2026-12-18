@@ -25,6 +25,30 @@ export default async function ChatPage({
   if (!chat) notFound()
 
   const name = chat.name ?? chat.bot?.name ?? "Untitled chat"
+  const group = chat.kind === "group"
+
+  const header = <ChatHeader name={name} group={group} bots={chat.bots} />
+  // key: a fresh chat state for each chat.
+  const conversation = (
+    <Chat
+      key={chat.id}
+      chatId={chat.id}
+      name={name}
+      group={group}
+      bots={chat.bots}
+    />
+  )
+
+  // Group chats have no desktop panel.
+  if (group) {
+    return (
+      // Fill the viewport so the conversation scrolls, not the page.
+      <div className="flex h-svh flex-col">
+        {header}
+        {conversation}
+      </div>
+    )
+  }
 
   return (
     // The header's desktop button toggles the panel on the right.
@@ -37,9 +61,8 @@ export default async function ChatPage({
         <ResizablePanelGroup orientation="horizontal">
           <ResizablePanel id="chat" minSize="30%">
             <div className="flex h-full min-w-0 flex-col">
-              <ChatHeader name={name} bot={chat.bot} />
-              {/* key: a fresh chat state for each chat. */}
-              <Chat key={chat.id} chatId={chat.id} botName={name} />
+              {header}
+              {conversation}
             </div>
           </ResizablePanel>
           <ResizableHandle withHandle />

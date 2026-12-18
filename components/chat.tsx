@@ -2,11 +2,17 @@
 
 import { useChat } from "@ai-sdk/react"
 import {
+  useChatActions,
   useLoadTranscript,
   useTriggerChatTransport,
 } from "@trigger.dev/sdk/chat/react"
-import { MessageSquareIcon, MonitorIcon, RotateCcwIcon } from "lucide-react"
-import { useState } from "react"
+import {
+  ArrowRightLeftIcon,
+  MessageSquareIcon,
+  MonitorIcon,
+  RotateCcwIcon,
+} from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 
 import {
   loadTranscript,
@@ -48,6 +54,11 @@ import {
   PromptInputBody,
   PromptInputFooter,
   PromptInputHeader,
+  PromptInputSelect,
+  PromptInputSelectContent,
+  PromptInputSelectItem,
+  PromptInputSelectTrigger,
+  PromptInputSelectValue,
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
@@ -61,6 +72,8 @@ import {
   ToolInput,
   ToolOutput,
 } from "@/components/ai-elements/tool"
+import { ChatAvatar } from "@/components/chat-avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import type { ChatUIMessage } from "@/lib/ai/computer-tools"
@@ -68,17 +81,54 @@ import type { chatAgent } from "@/trigger/chat"
 
 type MessagePart = ChatUIMessage["parts"][number]
 
+/** A bot in the chat, as the picker and the reply labels show it. */
+type ChatBot = { id: string; name: string; avatar: string }
+
+/**
+ * What group chat messages record: on a user message, the bot picked to
+ * answer it; on a reply, the bot that wrote it.
+ */
+type UserMessageMetadata = { botId?: string }
+
+/** The bot a reply handed the person's message to, if it called handoff. */
+function handoffOf(message: ChatUIMessage) {
+  for (const part of message.parts) {
+    if (part.type === "tool-handoff" && part.state === "output-available") {
+      return part.output
+    }
+  }
+  return null
+}
+
 /**
  * A streaming AI chat backed by the Trigger.dev chat agent. The conversation
  * is saved per chatId, so its history is loaded before the chat connects.
  */
-export function Chat({ chatId, botName }: { chatId: string; botName: string }) {
+export function Chat({
+  chatId,
+  name,
+  group,
+  bots,
+}: {
+  chatId: string
+  name: string
+  /** A group chat lets the user pick which bot answers each message. */
+  group: boolean
+  /** The chat's bots in the order they joined. */
+  bots: ChatBot[]
+}) {
+  // Group chats: who answers the next message. Starts with the first bot.
+  const [botId, setBotId] = useState(bots[0]?.id ?? "")
+
   // `typeof chatAgent` is a type-only import: the task code stays on the server.
   const transport = useTriggerChatTransport<typeof chatAgent>({
     task: "chat",
     accessToken: ({ chatId }) => mintChatAccessToken(chatId),
     startSession: ({ chatId, clientData }) =>
       startChatSession({ chatId, clientData }),
+    // Sent with every turn, including the session's first run; it follows
+    // the picker as it changes.
+    clientData: group ? { botId } : {},
   })
   // Also seeds the transport's resume cursor from the saved transcript.
   const { messages, isLoading } = useLoadTranscript(chatId, loadTranscript, {
@@ -96,7 +146,11 @@ export function Chat({ chatId, botName }: { chatId: string; botName: string }) {
   return (
     <ChatView
       chatId={chatId}
-      botName={botName}
+      name={name}
+      group={group}
+      bots={bots}
+      botId={botId}
+      onBotIdChange={setBotId}
       transport={transport}
       // Saved by this chat's agent, so its parts match ChatUIMessage.
       initialMessages={(messages ?? []) as ChatUIMessage[]}
@@ -106,16 +160,27 @@ export function Chat({ chatId, botName }: { chatId: string; botName: string }) {
 
 function ChatView({
   chatId,
-  botName,
+  name,
+  group,
+  bots,
+  botId,
+  onBotIdChange,
   transport,
   initialMessages,
 }: {
   chatId: string
-  botName: string
+  name: string
+  group: boolean
+  bots: ChatBot[]
+  /** Group chats: the bot picked to answer the next message. */
+  botId: string
+  onBotIdChange: (botId: string) => void
   transport: ReturnType<typeof useTriggerChatTransport<typeof chatAgent>>
   initialMessages: ChatUIMessage[]
 }) {
   const [input, setInput] = useState("")
+  // Set below, once useChat has returned sendMessage.
+  const startHandoff = useRef<(botId: string) => void>(null)
   const {
     messages,
     sendMessage,
@@ -129,7 +194,20 @@ function ChatView({
     transport,
     // Reconnect to a reply that was still streaming when the page loaded.
     resume: initialMessages.length > 0,
+    // A bot handed the message to another bot: ask that bot to answer it.
+    onFinish: ({ message, isAbort, isError }) => {
+      if (!group || isAbort || isError) return
+      const handoff = handoffOf(message)
+      // After this request has settled, so the next one can start.
+      if (handoff) setTimeout(() => startHandoff.current?.(handoff.botId))
+    },
   })
+  const { sendAction } = useChatActions({ sendMessage })
+  useEffect(() => {
+    startHandoff.current = (botId) => {
+      void sendAction({ type: "handoff", botId })
+    }
+  }, [sendAction])
 
   // useChat's stop() alone doesn't reach the agent after a resume.
   function stop() {
@@ -139,8 +217,37 @@ function ChatView({
 
   function handleSubmit(message: PromptInputMessage) {
     if (!message.text.trim() && message.files.length === 0) return
-    sendMessage({ text: message.text, files: message.files })
+    if (group) {
+      // The message records the pick (for the reply's label), and the
+      // request metadata tells the agent which bot answers.
+      const metadata: UserMessageMetadata = { botId }
+      sendMessage(
+        { text: message.text, files: message.files, metadata },
+        { metadata }
+      )
+    } else {
+      sendMessage({ text: message.text, files: message.files })
+    }
     setInput("")
+  }
+
+  // A retry goes to the bot the last message was meant for.
+  function retry() {
+    const lastUser = messages.findLast((message) => message.role === "user")
+    const picked = (lastUser?.metadata as UserMessageMetadata | undefined)
+      ?.botId
+    regenerate(group && picked ? { metadata: { botId: picked } } : undefined)
+  }
+
+  /** The bot that wrote the reply at `index`: the one its question picked. */
+  function replyBot(index: number) {
+    for (let i = index - 1; i >= 0; i--) {
+      if (messages[i].role !== "user") continue
+      const picked = (messages[i].metadata as UserMessageMetadata | undefined)
+        ?.botId
+      return bots.find((bot) => bot.id === picked) ?? null
+    }
+    return null
   }
 
   return (
@@ -152,7 +259,7 @@ function ChatView({
           {messages.length === 0 ? (
             <ConversationEmptyState
               icon={<MessageSquareIcon className="size-10" />}
-              title={`Chat with ${botName}`}
+              title={`Chat with ${name}`}
               description="Send a message to get started."
             />
           ) : (
@@ -170,8 +277,26 @@ function ChatView({
                 (status === "submitted" || status === "streaming") &&
                 (lastPart?.type !== "text" || lastPart.text.length === 0)
 
-              return (
-                <Message from={message.role} key={message.id}>
+              // Group chats: which bot wrote this reply (recorded on it, or
+              // for older replies, the one its question picked), and which
+              // bot a message of the person's was meant for.
+              const recorded = bots.find(
+                (bot) =>
+                  bot.id ===
+                  (message.metadata as UserMessageMetadata | undefined)?.botId
+              )
+              const author =
+                group && message.role === "assistant"
+                  ? (recorded ?? replyBot(index))
+                  : null
+              const addressee =
+                group && message.role === "user" ? (recorded ?? null) : null
+              const firstText = message.parts.findIndex(
+                (part) => part.type === "text" && part.text.length > 0
+              )
+
+              const body = (
+                <>
                   {/* Text and tool calls in the order they happened. */}
                   {message.parts.map((part, partIndex) => {
                     const key = `${message.id}-${partIndex}`
@@ -183,9 +308,28 @@ function ChatView({
                           key={key}
                           className="rounded-2xl bg-secondary px-3 py-2 group-[.is-user]:rounded-2xl group-[.is-user]:px-3 group-[.is-user]:py-2"
                         >
-                          <MessageResponse>
-                            {stripCitationMarkers(part.text)}
-                          </MessageResponse>
+                          {addressee && partIndex === firstText ? (
+                            // Who the message was for, before its text.
+                            <div className="flex items-start gap-2">
+                              <Badge
+                                variant="outline"
+                                className="mt-0.5 gap-1 pl-0.5"
+                              >
+                                <ChatAvatar
+                                  seed={addressee.avatar}
+                                  className="size-4"
+                                />
+                                {addressee.name}
+                              </Badge>
+                              <MessageResponse>
+                                {stripCitationMarkers(part.text)}
+                              </MessageResponse>
+                            </div>
+                          ) : (
+                            <MessageResponse>
+                              {stripCitationMarkers(part.text)}
+                            </MessageResponse>
+                          )}
                         </MessageContent>
                       )
                     }
@@ -213,6 +357,31 @@ function ChatView({
                       </SourcesContent>
                     </Sources>
                   )}
+                </>
+              )
+
+              // Group chats: the bot's face beside its reply, its name on top.
+              if (author) {
+                return (
+                  <Message
+                    from={message.role}
+                    key={message.id}
+                    className="flex-row items-start"
+                  >
+                    <ChatAvatar seed={author.avatar} className="size-8" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {author.name}
+                      </span>
+                      {body}
+                    </div>
+                  </Message>
+                )
+              }
+
+              return (
+                <Message from={message.role} key={message.id}>
+                  {body}
                 </Message>
               )
             })
@@ -228,7 +397,7 @@ function ChatView({
                 variant="outline"
                 size="sm"
                 className="shrink-0 cursor-pointer"
-                onClick={() => regenerate()}
+                onClick={retry}
               >
                 <RotateCcwIcon data-icon="inline-start" />
                 Retry
@@ -259,6 +428,31 @@ function ChatView({
                   <PromptInputActionAddAttachments />
                 </PromptInputActionMenuContent>
               </PromptInputActionMenu>
+              {group && (
+                // Which bot answers the next message.
+                <PromptInputSelect
+                  value={botId}
+                  onValueChange={(value) => {
+                    if (typeof value === "string") onBotIdChange(value)
+                  }}
+                >
+                  <PromptInputSelectTrigger aria-label="Bot to answer">
+                    <PromptInputSelectValue>
+                      {(value: string) => {
+                        const bot = bots.find((b) => b.id === value)
+                        return bot ? <BotOption bot={bot} /> : "Pick a bot"
+                      }}
+                    </PromptInputSelectValue>
+                  </PromptInputSelectTrigger>
+                  <PromptInputSelectContent>
+                    {bots.map((bot) => (
+                      <PromptInputSelectItem key={bot.id} value={bot.id}>
+                        <BotOption bot={bot} />
+                      </PromptInputSelectItem>
+                    ))}
+                  </PromptInputSelectContent>
+                </PromptInputSelect>
+              )}
             </PromptInputTools>
             <PromptInputSubmit
               // After a failed reply, show the normal send icon again.
@@ -269,6 +463,16 @@ function ChatView({
         </PromptInput>
       </div>
     </div>
+  )
+}
+
+/** A bot's face and name, in the bot picker. */
+function BotOption({ bot }: { bot: ChatBot }) {
+  return (
+    <span className="flex items-center gap-2">
+      <ChatAvatar seed={bot.avatar} className="size-5" />
+      {bot.name}
+    </span>
   )
 }
 
@@ -359,6 +563,7 @@ function isComputerToolPart(part: MessagePart): part is ComputerToolPart {
  * is only for the bot, so it never shows here.
  */
 function ToolCall({ part }: { part: MessagePart }) {
+  if (part.type === "tool-handoff") return <HandoffCall part={part} />
   // Other parts (sources, web search, step markers) render elsewhere or not at all.
   if (!isComputerToolPart(part)) return null
 
@@ -437,6 +642,28 @@ function ToolCall({ part }: { part: MessagePart }) {
         )}
       </ToolContent>
     </Tool>
+  )
+}
+
+/** A bot handing the person's message to another bot in the group. */
+function HandoffCall({
+  part,
+}: {
+  part: Extract<MessagePart, { type: "tool-handoff" }>
+}) {
+  const text =
+    part.state === "output-available"
+      ? `Handed off to ${part.output.botName}: ${part.output.reason}`
+      : part.state === "output-error"
+        ? `Couldn't hand off: ${part.errorText}`
+        : part.input?.to
+          ? `Handing off to ${part.input.to}…`
+          : "Handing off…"
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <ArrowRightLeftIcon className="size-3.5 shrink-0" />
+      {text}
+    </p>
   )
 }
 

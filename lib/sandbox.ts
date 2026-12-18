@@ -15,6 +15,13 @@ const BOT_IMAGE = "ai-teammates-bot"
 /** The X display the Daytona v2 desktop runs on. */
 export const DESKTOP_DISPLAY = ":99"
 
+/**
+ * The bot's memory: a Markdown file in its sandbox that it reads and writes
+ * itself, so what it learns in one chat (direct or group) carries over to
+ * the others.
+ */
+export const MEMORY_FILE = "/home/daytona/memory.md"
+
 // One client per process. It reads DAYTONA_API_KEY, a Daytona v2 project API
 // key, from the environment.
 let client: Daytona | undefined
@@ -24,9 +31,10 @@ function daytona() {
 }
 
 /**
- * Creates the bot's sandbox and returns its ID. It is persistent, so its
- * disk lives as long as the bot. It pauses after 15 idle minutes, and after
- * 24 hours of running, keeping its memory and desktop; openSandbox resumes it.
+ * Creates the bot's sandbox, with an empty memory file, and returns its ID.
+ * It is persistent, so its disk lives as long as the bot. It pauses after 15
+ * idle minutes, and after 24 hours of running, keeping its memory and
+ * desktop; openSandbox resumes it.
  */
 export async function createBotSandbox(botId: string, userId: string) {
   const sandbox = await daytona().create(BOT_IMAGE, {
@@ -39,6 +47,13 @@ export async function createBotSandbox(botId: string, userId: string) {
       onIdleTimeout: "pause",
     },
   })
+  try {
+    await sandbox.fs.writeText(MEMORY_FILE, "")
+  } catch (error) {
+    // A bot without its memory file isn't set up, so don't keep the sandbox.
+    await sandbox.delete().catch(() => {})
+    throw error
+  }
   return sandbox.id
 }
 
